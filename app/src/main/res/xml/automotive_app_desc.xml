@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<automotiveApp>
+    <!-- Required for Android Auto recognition on real cars via Messaging Notifications -->
+    <uses name="notification" />
+    <!-- Required for Android Auto Car App Library templates (DHU & Play Store) -->
+    <uses name="template" />
+</automotiveApp>

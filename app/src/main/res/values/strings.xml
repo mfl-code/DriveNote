@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">DriveNote Auto</string>
+    <string name="notification_channel_name">Driving Voice Notes</string>
+    <string name="notification_channel_desc">Active driving voice note capture and delivery notifications</string>
+    <string name="reply_by_voice">Reply / Dictate note</string>
+    <string name="mark_as_read">Mark as read</string>
+    <string name="tap_to_speak">Tap to speak driving note</string>
+    <string name="listening">Listening...</string>
+    <string name="countdown_prefix">Auto-sending in</string>
+    <string name="cancel">Cancel</string>
+    <string name="send_now">Send Now</string>
+    <string name="default_recipient">your.email@gmail.com</string>
+</resources>

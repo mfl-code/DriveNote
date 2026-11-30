@@ -1,0 +1,6 @@
+{
+  "name": "DriveNote Auto - Voice Note to Self",
+  "description": "Android Auto hands-free voice note-taking app that automatically sends notes as emails to yourself with the spoken text as the subject line.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
