@@ -42,6 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.drivenote.auto.mail.EmailSender
 import com.drivenote.auto.model.AppSettings
 import com.drivenote.auto.model.DeliveryMode
@@ -49,11 +52,15 @@ import com.drivenote.auto.model.NoteItem
 import com.drivenote.auto.speech.AudioChimePlayer
 import com.drivenote.auto.speech.VoiceSpeechManager
 import com.drivenote.auto.ui.theme.*
+import com.drivenote.auto.utilities.CurrentLocationHelper
+import com.drivenote.auto.utilities.GpsEnableResult
+import com.drivenote.auto.utilities.PhoneGpsController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -998,6 +1005,79 @@ fun SettingsAutomotiveScreen(settings: AppSettings, onSaveSettings: (AppSettings
     var smtpTestSuccess by remember { mutableStateOf<String?>(null) }
     var smtpTestError by remember { mutableStateOf<String?>(null) }
 
+    var hasLocationPermission by remember {
+        mutableStateOf(CurrentLocationHelper.hasLocationPermission(context))
+    }
+    var isShizukuRunning by remember {
+        mutableStateOf(PhoneGpsController.isShizukuAvailable())
+    }
+    var hasShizukuPerm by remember {
+        mutableStateOf(PhoneGpsController.hasShizukuPermission())
+    }
+    var hasWriteSecure by remember {
+        mutableStateOf(PhoneGpsController.hasWriteSecureSettings(context))
+    }
+    var isGpsOn by remember {
+        mutableStateOf(PhoneGpsController.isGpsEnabled(context))
+    }
+    var isEnablingGps by remember { mutableStateOf(false) }
+    var gpsActionMessage by remember { mutableStateOf<String?>(null) }
+
+    fun refreshUtilityStates() {
+        hasLocationPermission = CurrentLocationHelper.hasLocationPermission(context)
+        isShizukuRunning = PhoneGpsController.isShizukuAvailable()
+        hasShizukuPerm = PhoneGpsController.hasShizukuPermission()
+        hasWriteSecure = PhoneGpsController.hasWriteSecureSettings(context)
+        isGpsOn = PhoneGpsController.isGpsEnabled(context)
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refreshUtilityStates()
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshUtilityStates()
+            }
+        }
+        val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == 1001) {
+                refreshUtilityStates()
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(context, "Shizuku authorized for GPS control", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val shizukuBinderListener = Shizuku.OnBinderReceivedListener {
+            refreshUtilityStates()
+        }
+        val shizukuDeadListener = Shizuku.OnBinderDeadListener {
+            refreshUtilityStates()
+        }
+
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        try {
+            Shizuku.addRequestPermissionResultListener(shizukuPermListener)
+            Shizuku.addBinderReceivedListener(shizukuBinderListener)
+            Shizuku.addBinderDeadListener(shizukuDeadListener)
+        } catch (_: Throwable) {
+        }
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            try {
+                Shizuku.removeRequestPermissionResultListener(shizukuPermListener)
+                Shizuku.removeBinderReceivedListener(shizukuBinderListener)
+                Shizuku.removeBinderDeadListener(shizukuDeadListener)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     fun buildCurrentSettings(): AppSettings {
         return settings.copy(
             recipientEmail = recipient.trim(),
@@ -1437,6 +1517,203 @@ fun SettingsAutomotiveScreen(settings: AppSettings, onSaveSettings: (AppSettings
                         onCheckedChange = { audioFeedback = it },
                         colors = SwitchDefaults.colors(checkedThumbColor = EmeraldPrimary)
                     )
+                }
+            }
+        }
+
+        // Driving Utilities & Permissions Card
+        item {
+            Surface(
+                color = CardBackground,
+                shape = RoundedCornerShape(20.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Driving Utilities & Permissions", fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                    Text(
+                        text = "One-time phone setup for the Android Auto Utilities screen (Turn Phone GPS On & Email My Location).",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Location Permission Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Location Permission", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
+                            Text(
+                                text = if (hasLocationPermission) "Granted (ready to email location)" else "Required to read GPS coordinates",
+                                fontSize = 11.sp,
+                                color = if (hasLocationPermission) EmeraldPrimary else AmberAccent
+                            )
+                        }
+                        if (!hasLocationPermission) {
+                            OutlinedButton(
+                                onClick = {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Grant", fontSize = 12.sp, color = EmeraldPrimary, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Surface(color = EmeraldContainer, shape = RoundedCornerShape(8.dp)) {
+                                Text(
+                                    text = "Granted",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = CardBorder)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Shizuku Silent GPS Authorization Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Silent GPS Enable (Shizuku)", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
+                            Text(
+                                text = when {
+                                    hasShizukuPerm -> "Shizuku authorized (silent enable ready)"
+                                    hasWriteSecure -> "ADB WRITE_SECURE_SETTINGS ready"
+                                    isShizukuRunning -> "Shizuku running — tap Authorize"
+                                    else -> "Start Shizuku for silent enable, or app opens Location Settings"
+                                },
+                                fontSize = 11.sp,
+                                color = if (hasShizukuPerm || hasWriteSecure) EmeraldPrimary else TextSecondary
+                            )
+                        }
+                        when {
+                            hasShizukuPerm || hasWriteSecure -> {
+                                Surface(color = EmeraldContainer, shape = RoundedCornerShape(8.dp)) {
+                                    Text(
+                                        text = "Ready",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            isShizukuRunning -> {
+                                OutlinedButton(
+                                    onClick = {
+                                        try {
+                                            if (Shizuku.isPreV11()) {
+                                                Toast.makeText(context, "Please update Shizuku", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Shizuku.requestPermission(1001)
+                                            }
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "Shizuku error: ${e.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Authorize", fontSize = 12.sp, color = EmeraldPrimary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            else -> {
+                                OutlinedButton(
+                                    onClick = { refreshUtilityStates() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Recheck", fontSize = 12.sp, color = TextSecondary)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = CardBorder)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Current Phone GPS Status + One-Way Enable Test Button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Phone GPS Status", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
+                            Text(
+                                text = if (isGpsOn) "GPS is currently ON" else "GPS is currently OFF",
+                                fontSize = 11.sp,
+                                color = if (isGpsOn) EmeraldPrimary else AmberAccent
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (isEnablingGps) return@OutlinedButton
+                                if (PhoneGpsController.isGpsEnabled(context)) {
+                                    refreshUtilityStates()
+                                    gpsActionMessage = "Phone GPS is already ON."
+                                    return@OutlinedButton
+                                }
+                                isEnablingGps = true
+                                gpsActionMessage = null
+                                CoroutineScope(Dispatchers.Main).launch {
+                                    val result = PhoneGpsController.enableGps(context)
+                                    isEnablingGps = false
+                                    refreshUtilityStates()
+                                    gpsActionMessage = when (result) {
+                                        is GpsEnableResult.AlreadyEnabled -> "Phone GPS is already ON."
+                                        is GpsEnableResult.EnabledSilently -> "Phone GPS turned ON via ${result.method}."
+                                        is GpsEnableResult.OpenedLocationSettings -> result.note
+                                        is GpsEnableResult.Failed -> result.message
+                                    }
+                                }
+                            },
+                            enabled = !isEnablingGps,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isEnablingGps) "Enabling..." else if (isGpsOn) "GPS is ON" else "Turn GPS On",
+                                fontSize = 12.sp,
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (!gpsActionMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            color = DarkBackground,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = gpsActionMessage!!,
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

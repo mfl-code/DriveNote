@@ -39,6 +39,7 @@ android {
     }
     buildFeatures {
         compose = true
+        aidl = true
     }
     packaging {
         resources {
@@ -70,6 +71,10 @@ dependencies {
     // Direct SMTP JavaMail for native Android hands-free email dispatch
     implementation(libs.sun.mail)
     implementation(libs.sun.activation)
+
+    // Shizuku API & Provider for privileged silent GPS enabling without root
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     debugImplementation(libs.androidx.ui.tooling)
 }

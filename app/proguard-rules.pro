@@ -7,3 +7,7 @@
 -keep class com.sun.mail.** { *; }
 -dontwarn java.awt.**
 -dontwarn javax.security.auth.callback.**
+
+# Shizuku UserService rules
+-keep class com.drivenote.auto.shizuku.** { *; }
+

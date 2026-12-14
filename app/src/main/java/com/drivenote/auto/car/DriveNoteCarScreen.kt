@@ -338,6 +338,20 @@ class DriveNoteCarScreen(carContext: CarContext) : Screen(carContext) {
                     }
                     .build()
             )
+            .addAction(
+                Action.Builder()
+                    .setIcon(
+                        CarIcon.Builder(
+                            IconCompat.createWithResource(carContext, R.drawable.ic_utilities)
+                        ).build()
+                    )
+                    .setOnClickListener {
+                        screenManager.push(UtilitiesCarScreen(carContext) {
+                            safeInvalidate()
+                        })
+                    }
+                    .build()
+            )
             .build()
 
         return ListTemplate.Builder()
